@@ -1,15 +1,16 @@
 # Machine Learning Project
 
-## Part B: Image Classification
+## Datasets:
 
-### Dataset
+### Part A: Numerical Data 
+uploaded in the part_a_numerical
 
-**Flowers Recognition Dataset**  
+### Part B: Image Data **Flowers Recognition Dataset**  
 https://www.kaggle.com/datasets/alxmamaev/flowers-recognition
 
-The dataset contains five flower classes: daisy, dandelion, rose, sunflower, and tulip.
+### Part C: Text data **SMS Spam Collection Dataset**
+https://www.kaggle.com/datasets/uciml/sms-spam-collection-dataset
 
-Download the dataset and extract it into `part_b_images/dataset/`.
 
 ### Preprocessing
 
