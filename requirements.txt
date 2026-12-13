@@ -1,9 +1,8 @@
-# Install with:  pip install -r requirements.txt
-numpy>=1.26
-pandas>=2.2
-matplotlib>=3.8
-scikit-learn>=1.4
-scikit-image>=0.22
-Pillow>=10.0
-joblib>=1.3
-Jinja2>=3.1
+numpy
+pandas
+matplotlib
+scikit-learn
+scikit-image
+Pillow
+joblib
+Jinja2
