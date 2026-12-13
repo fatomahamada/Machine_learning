@@ -12,49 +12,66 @@ https://www.kaggle.com/datasets/alxmamaev/flowers-recognition
 https://www.kaggle.com/datasets/uciml/sms-spam-collection-dataset
 
 
-### Preprocessing
+## Installation
 
-- Resized all images to `32x32` RGB.
-- Normalized pixel values to the range `[0, 1]`.
-- Removed duplicate images, leaving **4,311 images**.
-- Split the data using stratified sampling:
-  - Training: 3,017 images
-  - Validation: 647 images
-  - Testing: 647 images
+1. Install **Python 3.10 or newer**.
+2. (Recommended) Create and activate a virtual environment from the project folder:
 
-### Feature Extraction
+   ```bash
+   python -m venv .venv
+   ```
 
-The final model uses a combination of:
+   - Windows: `.venv\Scripts\activate`
+3. Install the required libraries:
 
-- **Raw Pixels:** 3,072 features.
-- **HOG:** 324 features.
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-**Final feature dimension:** 3,396 features per image.
 
-### Model and Results
+## Running the Notebooks
 
-**Model:** Logistic Regression
-
-The feature combinations and hyperparameters were compared using the validation set. The best validation result was achieved using Raw Pixels + HOG.
-
-- Best `C`: `0.0001`
-- Validation accuracy: **53.32%**
-- Test accuracy: **48.99%**
-- Test Macro F1-score: **0.49**
-
-The test evaluation also includes a confusion matrix and per-class Precision, Recall, and F1-score.
-
-### Installation
-
-Install the required libraries:
+1. Start Jupyter from the project folder:
 
 ```bash
-pip install -r part_b_images/requirements.txt
+jupyter notebook
 ```
+2. Open each notebook from its own folder 
+3. Run preprocessing first then the models one by one (since theres models relate to others)
 
-### Running the Notebooks
+Make sure the dataset is placed in right folders as the one showing in this github before running the preprocessing notebooks.
 
-1. Run `improved_preprocessing.ipynb` to load the prepared data splits, preprocess the images, and extract features.
-2. Run `model_1.ipynb` to train and evaluate the classification model.
+## Launching the GUI
 
-Make sure the dataset is placed in `part_b_images/dataset/` before running the preprocessing notebook.
+1. The GUI loads the saved models, so **run all the notebooks above first**.
+
+The GUI looks for most model files in `models/`
+
+2. Run the file immediately after running notebooks OR 
+
+#### Start the GUI
+
+From the project folder:
+
+```bash
+cd gui
+python app.py
+```
+in terminal
+
+
+## Team Members:
+
+
+| ID | Name | Role |
+|---|---|---|
+| 212401306 | ﻣﺮﻳﻢ ﻃﺎرق ﻋﺒﺪاﻟﻌﻈﻴﻢ أﻣﻴن | GUI + KNN (numerical) |
+| 212401207 | ﻓﺎﻃﻤﻪ ﺣﻤﺎده ﻗﺎﺳﻢ أﺑﻮ اﻟﺴﻌﻮد |Preprocessing + Linear Regression numericaln |
+| 212401308 | مريم عماد فرج عبدالواحد | (Image) Preprocessing + Logistic Regression |
+| 212400166 | اميرة عمر عطية السيد عبدالخالق | (Image)  Kmeans + KNN Classifier. |
+| 212400146 | اسماء رمضان احمد رجب | (Text) Preprocessing + Logistic Regression  | 
+| 212400833 | ندي احمد مصطفي | (Text) Linear SVM. | 
+
+
+
+
