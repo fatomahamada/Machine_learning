@@ -1,8 +1,0 @@
-numpy
-pandas
-matplotlib
-Pillow
-scikit-learn
-scikit-image
-joblib
-ipykernel
