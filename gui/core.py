@@ -251,13 +251,6 @@ PHONE_RE = re.compile(
     r'|\b\d{5,8}\b'
     r'(?![\w])'
 )
-SVM_PHONE_RE = re.compile(
-    r'(?<!\w)(?:'
-    r'\+\d{1,3}[\s.\-]?\d{6,12}'
-    r'|0\d{2,4}[\s.\-]?\d{3,4}[\s.\-]?\d{3,4}'
-    r'|\d{5,8}'
-    r')(?!\w)'
-)
 
 
 def _replace_tokens(text: str) -> str:
@@ -279,31 +272,29 @@ def clean_text(text: str) -> str:
     text = re.sub(r'(.)\1{2,}', r'\1\1', text)
     text = re.sub(r'\d+', ' ', text)
     text = re.sub(r"[^a-z\s']", '', text)
+    text = text.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
     text = re.sub(r'\s+', ' ', text).strip()
     words = [w for w in text.split() if w not in STOP_WORDS]
     words = [re.sub(r"'", '', w) for w in words]
     return ' '.join(words)
 
 
-def clean_text_svm(text: str) -> str:
-    text = _replace_tokens(text)
-    text = re.sub(r'<[^>]+>', ' ', text)
-    text = text.lower()
-    text = URL_RE.sub(' urltoken ', text)
-    text = EMAIL_RE.sub(' emailtoken ', text)
-    text = SVM_PHONE_RE.sub(' phonetoken ', text)
-    text = re.sub(r'(.)\1{2,}', r'\1\1', text)
-    text = re.sub(r'\d+', ' ', text)
-    text = re.sub(r"[^a-z\s']", ' ', text)
-    text = text.replace("'", '')
-    return ' '.join(w for w in text.split() if w not in STOP_WORDS)
-
-
 def _text_classes():
-    path = optional_in("part_c_text", "EncoderData.pkl")
+    path = optional_in("models/text", "EncoderData.pkl")
     if path is None:
         return ["ham", "spam"]
-    return [str(c) for c in joblib.load(path)["label_encoder"].classes_]
+    data = joblib.load(path)
+    encoder = data["label_encoder"] if isinstance(data, dict) else data
+    return [str(c) for c in encoder.classes_]
+
+
+def _text_tfidf():
+    data = joblib.load(find_in("models/text", "tfidf_vectorizer.pkl"))
+    return data["tfidf_vectorizer"] if isinstance(data, dict) else data
+
+
+def _binary_probs(p1: np.ndarray) -> np.ndarray:
+    return np.column_stack([1 - p1, p1])
 
 
 class TextLogistic:
@@ -311,58 +302,101 @@ class TextLogistic:
 
     def __init__(self, group):
         self.model = joblib.load(find_in("models/text", "logistic_regression_model.pkl"))
-        self.tfidf = joblib.load(find_in("part_c_text", "tfidf_vectorizer.pkl"))["tfidf_vectorizer"]
         self.classes = group.classes
 
-    def predict(self, text: str) -> dict:
-        clean = clean_text(text)
-        if not clean:
-            raise ValueError("nothing left after cleaning (only stop words or symbols)")
-        probs = self.model.predict_proba(self.tfidf.transform([clean]))[0]
+    def proba(self, X) -> np.ndarray:
+        return self.model.predict_proba(X)
+
+    def predict(self, X) -> dict:
+        probs = self.proba(X)[0]
         best = int(np.argmax(probs))
         return make_result(self.classes[best], float(probs[best]), class_scores(self.classes, probs))
 
-    def test_set(self):
-        data = joblib.load(find_in("part_c_text", "data_splits_.pkl"))
-        return data["x_test_tfidf"], np.asarray(data["y_test"])
+    def predict_many(self, X) -> np.ndarray:
+        return self.model.predict(X)
 
 
 class TextSVM:
     name = "Linear SVM"
 
     def __init__(self, group):
-        self.model = joblib.load(find_in("part_c_text", "linear_svm.pkl"))
-        self.tfidf = joblib.load(find_in("part_c_text", "tfidf.pkl"))
-        if isinstance(self.tfidf, dict):
-            self.tfidf = next(iter(self.tfidf.values()))
+        self.model = joblib.load(find_in("models/text", "linear_svm.pkl"))
         self.classes = group.classes
 
-    def predict(self, text: str) -> dict:
-        clean = clean_text_svm(text)
-        if not clean:
-            raise ValueError("nothing left after cleaning (only stop words or symbols)")
-        margin = float(self.model.decision_function(self.tfidf.transform([clean]))[0])
-        label = self.classes[int(margin > 0)]
-        return make_result(label, detail=f"margin {margin:+.2f}")
+    def proba(self, X) -> np.ndarray:
+        return _binary_probs(1 / (1 + np.exp(-self.model.decision_function(X))))
 
-    def test_set(self):
-        data = joblib.load(find_in("part_c_text", "data_splits.pkl"))
-        return data["X_test"], np.asarray(data["y_test"])
+    def predict(self, X) -> dict:
+        margin = float(self.model.decision_function(X)[0])
+        best = int(self.model.predict(X)[0])
+        probs = self.proba(X)[0]
+        return make_result(self.classes[best], probs=class_scores(self.classes, probs),
+                           detail=f"margin {margin:+.2f}")
+
+    def predict_many(self, X) -> np.ndarray:
+        return self.model.predict(X)
+
+
+class TextEnsemble:
+    name = "Ensemble"
+
+    def __init__(self, group):
+        self.lr = next((m for m in group.models if isinstance(m, TextLogistic)), None)
+        self.svm = next((m for m in group.models if isinstance(m, TextSVM)), None)
+        if self.lr is None or self.svm is None:
+            raise ValueError("needs both the Logistic Regression and the Linear SVM models")
+        self.classes = group.classes
+
+    def proba(self, X) -> np.ndarray:
+        return (self.lr.proba(X) + self.svm.proba(X)) / 2
+
+    def predict(self, X) -> dict:
+        probs = self.proba(X)[0]
+        best = int(np.argmax(probs))
+        return make_result(self.classes[best], float(probs[best]), class_scores(self.classes, probs),
+                           "soft voting")
+
+    def predict_many(self, X) -> np.ndarray:
+        return np.argmax(self.proba(X), axis=1)
 
 
 class TextModels(ModelGroup):
     kind = "text"
-    builders = [TextLogistic, TextSVM]
+    builders = [TextLogistic, TextSVM, TextEnsemble]
 
     def __init__(self):
         self.classes = _text_classes()
+        self.tfidf = _text_tfidf()
+        self._test = None
         super().__init__()
 
+    def predict(self, text: str) -> list:
+        clean = clean_text(text)
+        if not clean:
+            return [(m.name, {"error": "nothing left after cleaning (only stop words or symbols)"})
+                    for m in self.models]
+        X = self.tfidf.transform([clean])
+        results = super().predict(X)
+        if X.nnz == 0:
+            for _, r in results:
+                if "error" not in r:
+                    r["detail"] = "  |  ".join(filter(None, [r["detail"], "no known words"]))
+        return results
+
+    def test_set(self):
+        if self._test is None:
+            data = joblib.load(find_in("models/text", "data_splits_.pkl"))
+            self._test = (data["x_test_tfidf"], np.asarray(data["y_test"]))
+        return self._test
+
     def test_report(self) -> dict:
+        x, y = self.test_set()
         reports = {}
         for m in self.models:
-            x, y = m.test_set()
-            reports[m.name] = score_report(y, m.model.predict(x), [0, 1], "binary")
+            try:
+                reports[m.name] = score_report(y, m.predict_many(x), [0, 1], "binary")
+            except Exception as e:
+                reports[m.name] = {"error": str(e)}
         return {"labels": self.classes, "reports": reports}
 
 
@@ -442,10 +476,10 @@ class ImageTestSet:
     def __init__(self, feats: ImageFeatures):
         self.feats = feats
         self.prepared = None
-        path = optional_in("part_b_images", "features_for_knn_kmeans.pkl")
+        path = optional_in("models/images", "features_for_knn_kmeans.pkl")
         if path is not None:
             self.prepared = joblib.load(path)
-        self.splits = joblib.load(find_in("part_b_images", "data_splits.pkl"))
+        self.splits = joblib.load(find_in("models/images", "data_splits.pkl"))
         src = self.prepared or self.splits
         self.y_train = np.asarray(src["y_train"])
         self.y_valid = np.asarray(src["y_valid"])
@@ -461,7 +495,7 @@ class ImageTestSet:
                     raise FileNotFoundError("pca.pkl is missing, so the test features cannot be built.")
                 x = np.asarray(self.splits["x_test_scaled"])
                 if x.shape[1] != self.feats.size * self.feats.size * 3:
-                    raise ValueError("part_b_images/data_splits.pkl was made with a different image size than pca.pkl. Re-run the image notebooks.")
+                    raise ValueError("models/images/data_splits.pkl was made with a different image size than pca.pkl. Re-run the image notebooks.")
                 self._features = self.feats.transform(x)
         return self._features
 
@@ -610,7 +644,7 @@ class NumericalModels:
         self.knn = KNNRegressor(payload["k"]).fit(payload["X_train"], payload["y_train"])
         self.best_k = self.knn.k
 
-        self.lr = joblib.load(find_file("linearRegression.pkl", "linear_regression.pkl", "linear regression.pkl"))
+        self.lr = joblib.load(find_file("linearRegression.pkl"))
 
         self._test_cache = None
         self._k_cache = None
