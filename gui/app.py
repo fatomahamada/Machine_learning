@@ -71,6 +71,11 @@ def apply_theme(root: tk.Tk) -> None:
     s.configure("TNotebook.Tab", background=T["soft"], foreground=T["muted"], padding=(10, 6), borderwidth=0)
     s.map("TNotebook.Tab", background=[("selected", T["card"])], foreground=[("selected", T["primary"])])
 
+    for bar in ("Vertical.TScrollbar", "Horizontal.TScrollbar"):
+        s.configure(bar, background=T["soft"], troughcolor=T["card"], bordercolor=T["border"],
+                    lightcolor=T["soft"], darkcolor=T["soft"], arrowcolor=T["primary"])
+        s.map(bar, background=[("active", T["primary_hover"])])
+
     for w in ("TCombobox", "TSpinbox", "TEntry"):
         s.configure(w, fieldbackground=T["input"], padding=5)
 
@@ -116,7 +121,84 @@ class SubjectDialog(tk.Toplevel):
 
 
 
+class ScrollFigure(tk.Frame):
+    BAR = 16
+
+    def __init__(self, master, fig):
+        super().__init__(master, bg=T["card"])
+        self.need = (0, 0)
+        self.host = tk.Canvas(self, bg=T["card"], highlightthickness=0, bd=0)
+        self.vbar = ttk.Scrollbar(self, orient="vertical", command=self.host.yview)
+        self.hbar = ttk.Scrollbar(self, orient="horizontal", command=self.host.xview)
+        self.host.configure(yscrollcommand=self.vbar.set, xscrollcommand=self.hbar.set)
+        self.host.grid(row=0, column=0, sticky="nsew")
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+        self.canvas = FigureCanvasTkAgg(fig, master=self.host)
+        self.widget = self.canvas.get_tk_widget()
+        self.widget.configure(width=200, height=160)
+        self.window = self.host.create_window(0, 0, window=self.widget, anchor="nw")
+        self.bind("<Configure>", self._layout)
+        self.host.bind("<Configure>", self._layout)
+        for w in (self, self.host, self.widget):
+            w.bind("<Enter>", self._bind_wheel, "+")
+            w.bind("<Leave>", self._unbind_wheel, "+")
+
+    def set_need(self, width=0, height=0):
+        self.need = (int(width), int(height))
+        self.host.xview_moveto(0)
+        self.host.yview_moveto(0)
+        self._layout()
+
+    def _layout(self, _event=None):
+        fw, fh = self.winfo_width(), self.winfo_height()
+        if fw < 2 or fh < 2:
+            return
+        need_w, need_h = self.need
+        show_h = need_w > fw - (self.BAR if need_h > fh else 0)
+        show_v = need_h > fh - (self.BAR if show_h else 0)
+        self._toggle(self.vbar, show_v, row=0, column=1, sticky="ns")
+        self._toggle(self.hbar, show_h, row=1, column=0, sticky="ew")
+        vw = max(fw - (self.BAR if show_v else 0), 2)
+        vh = max(fh - (self.BAR if show_h else 0), 2)
+        w, h = max(vw, need_w), max(vh, need_h)
+        self.host.itemconfigure(self.window, width=w, height=h)
+        self.host.configure(scrollregion=(0, 0, w, h))
+
+    @staticmethod
+    def _toggle(bar, show, **grid):
+        if show and not bar.winfo_ismapped():
+            bar.grid(**grid)
+        elif not show and bar.winfo_ismapped():
+            bar.grid_remove()
+
+    def _wheel(self, event):
+        if getattr(event, "num", None) == 4:
+            step = -1
+        elif getattr(event, "num", None) == 5:
+            step = 1
+        else:
+            step = -1 if event.delta > 0 else 1
+        sideways = bool(event.state & 0x0001)
+        if self.vbar.winfo_ismapped() and not sideways:
+            self.host.yview_scroll(step * 3, "units")
+        elif self.hbar.winfo_ismapped():
+            self.host.xview_scroll(step * 3, "units")
+
+    def _bind_wheel(self, _event):
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.host.bind_all(seq, self._wheel)
+
+    def _unbind_wheel(self, _event):
+        under = self.winfo_containing(*self.winfo_pointerxy())
+        if under is not None and str(under).startswith(str(self)):
+            return
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.host.unbind_all(seq)
+
+
 class PlotPanel(ttk.Notebook):
+    SCROLL_TABS = ("Predictions", "Classes")
     GROUPS = {
         "Run results": ("Predictions", "Classes"),
         "Numerical": ("Test fit", "LR fit", "Residuals", "KNN k", "Metrics", "Dataset"),
@@ -128,6 +210,7 @@ class PlotPanel(ttk.Notebook):
         super().__init__(master)
         self.hub, self.get_model = hub, get_model
         self.figs, self.subs, self.tab_frames, self.group_of, self.drawn = {}, {}, {}, {}, set()
+        self.scrolls = {}
         self.drawers = {
             "Test fit": self.draw_test_fit, "LR fit": self.draw_lr_fit, "Residuals": self.draw_residuals,
             "KNN k": self.draw_k_curve, "Metrics": self.draw_metrics, "Dataset": self.draw_dataset,
@@ -148,9 +231,15 @@ class PlotPanel(ttk.Notebook):
                 frame = tk.Frame(sub, bg=T["card"])
                 sub.add(frame, text=name)
                 fig = Figure(figsize=(6, 4), layout="tight")
-                canvas = FigureCanvasTkAgg(fig, master=frame)
-                canvas.get_tk_widget().configure(width=200, height=160)
-                canvas.get_tk_widget().pack(fill="both", expand=True)
+                if name in self.SCROLL_TABS:
+                    holder_fig = ScrollFigure(frame, fig)
+                    holder_fig.pack(fill="both", expand=True)
+                    self.scrolls[name] = holder_fig
+                    canvas = holder_fig.canvas
+                else:
+                    canvas = FigureCanvasTkAgg(fig, master=frame)
+                    canvas.get_tk_widget().configure(width=200, height=160)
+                    canvas.get_tk_widget().pack(fill="both", expand=True)
                 self.figs[name], self.tab_frames[name], self.group_of[name] = (fig, canvas), frame, group
         self.bind("<<NotebookTabChanged>>", self._refresh)
 
@@ -200,11 +289,13 @@ class PlotPanel(ttk.Notebook):
 
     def draw_predictions(self, results):
         if not results:
+            self.scrolls["Predictions"].set_need()
             return self._empty("Predictions", "Predicted charges per input", "Add numerical inputs and press Run models\nto see their predictions here.")
-        ax = self._ax("Predictions", "Predicted charges per input", "input", "charges")
         series = [("KNN", "knn"), ("Linear Regression", "lr")]
         if any(r["actual"] is not None for r in results):
             series.append(("Actual", "actual"))
+        self.scrolls["Predictions"].set_need(width=140 + len(results) * (26 * len(series) + 30))
+        ax = self._ax("Predictions", "Predicted charges per input", "input", "charges")
         w = 0.8 / len(series)
         x = np.arange(len(results))
         for i, (label, key) in enumerate(series):
@@ -212,16 +303,20 @@ class PlotPanel(ttk.Notebook):
             ax.bar(x + (i - (len(series) - 1) / 2) * w, vals, w, label=label, color=T[key])
         ax.set_xticks(x)
         ax.set_xticklabels([r["label"] for r in results])
-        self._done("Predictions")
+        ax.legend(loc="upper left", ncol=len(series), fontsize=8)
+        ax.margins(y=0.15)
+        self._done("Predictions", legend=False)
 
-    def draw_classes(self, results, max_shown=4):
+    def draw_classes(self, results):
         if not results:
+            self.scrolls["Classes"].set_need()
             return self._empty("Classes", "Class probabilities per input", "Add text or image inputs and press Run models\nto see their class probabilities here.")
         fig, canvas = self.figs["Classes"]
         fig.clear()
-        shown = results[:max_shown]
+        shown = results
         cols = 1 if len(shown) == 1 else 2
         rows = -(-len(shown) // cols)
+        self.scrolls["Classes"].set_need(height=rows * 260 if rows > 1 else 0)
         axes = fig.subplots(rows, cols, squeeze=False).flatten()
         palette = [T["primary"], T["knn"], T["actual"], T["lr"]]
         for ax, r in zip(axes, shown):
@@ -243,11 +338,9 @@ class PlotPanel(ttk.Notebook):
             ax.tick_params(labelsize=8)
             ax.set_title(r["label"], fontsize=9)
             if r["models"]:
-                ax.legend(fontsize=7, loc="lower right")
+                ax.legend(fontsize=7, loc="best")
         for ax in axes[len(shown):]:
             ax.axis("off")
-        if len(results) > max_shown:
-            fig.supxlabel(f"showing the first {max_shown} of {len(results)} inputs", fontsize=8)
         canvas.draw()
 
     def draw_test_fit(self):
