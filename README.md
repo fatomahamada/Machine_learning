@@ -7,6 +7,7 @@ uploaded in the part_a_numerical
 
 ### Part B: Image Data **Flowers Recognition Dataset**  
 https://www.kaggle.com/datasets/alxmamaev/flowers-recognition
+images dataset folder should be renamed as 'dataset' and inserted in the part_b_images
 
 ### Part C: Text data **SMS Spam Collection Dataset**
 https://www.kaggle.com/datasets/uciml/sms-spam-collection-dataset
@@ -40,6 +41,7 @@ jupyter notebook
 3. Run preprocessing first then the models one by one (since theres models relate to others)
 
 Make sure the dataset is placed in right folders as the one showing in this github before running the preprocessing notebooks.
+
 
 ## Launching the GUI
 
