@@ -394,7 +394,7 @@ class TextModels(ModelGroup):
         reports = {}
         for m in self.models:
             try:
-                reports[m.name] = score_report(y, m.predict_many(x), [0, 1], "binary")
+                reports[m.name] = score_report(y, m.predict_many(x), [0, 1], "macro")
             except Exception as e:
                 reports[m.name] = {"error": str(e)}
         return {"labels": self.classes, "reports": reports}

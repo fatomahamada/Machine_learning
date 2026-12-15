@@ -482,7 +482,7 @@ class PlotPanel(ttk.Notebook):
 
     def draw_text_scores(self):
         rep = self.get_model("text").test_report()
-        self._scores("Text scores", "Text models on the test set", rep["reports"], "Spam F1")
+        self._scores("Text scores", "Text models on the test set", rep["reports"], "F1 Macro")
 
     def _show_saved_png(self, tab, filename):
         img = np.asarray(Image.open(core.find_file(filename)).convert("RGB"))
